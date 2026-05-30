@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>高考大学地图 - Gaokao University Map</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: linear-gradient(135deg, #0B0E1E 0%, #141832 50%, #1A2040 100%);
+  color: #e0e6f0;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Loading overlay */
+#loading-overlay {
+  position: fixed; inset: 0; z-index: 9999;
+  background: linear-gradient(135deg, #0B0E1E 0%, #141832 50%, #1A2040 100%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity 0.6s ease;
+}
+#loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.loader-ring {
+  width: 48px; height: 48px;
+  border: 3px solid rgba(100,140,255,0.15);
+  border-top-color: #6488ff;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading-overlay p { margin-top: 16px; font-size: 14px; color: #8892b0; }
+
+/* Disclaimer overlay */
+#disclaimer-overlay {
+  position: fixed; inset: 0; z-index: 9998;
+  background: rgba(5, 8, 20, 0.92);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity 0.4s ease;
+}
+#disclaimer-overlay.hidden { opacity: 0; pointer-events: none; }
+#disclaimer-box {
+  background: rgba(20, 24, 55, 0.95);
+  border: 1px solid rgba(100, 136, 255, 0.3);
+  border-radius: 16px; padding: 40px 44px;
+  max-width: 440px; text-align: center;
+}
+#disclaimer-box h3 {
+  font-size: 18px; color: #6488ff; margin-bottom: 20px;
+}
+#disclaimer-box p {
+  font-size: 14px; color: #8892b0; line-height: 1.8;
+  margin-bottom: 28px;
+}
+#disclaimer-box button {
+  padding: 10px 40px;
+  background: rgba(100, 136, 255, 0.2);
+  border: 1px solid rgba(100, 136, 255, 0.5);
+  border-radius: 8px; color: #c0d0ff; font-size: 15px;
+  cursor: pointer; transition: background 0.2s;
+}
+#disclaimer-box button:hover {
+  background: rgba(100, 136, 255, 0.35);
+}
+
+/* Map container */
+#map-container { width: 100vw; height: 100vh; }
+
+/* Search bar */
+#search-wrapper {
+  position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+  z-index: 100; width: 380px;
+}
+#search-box {
+  width: 100%; padding: 12px 44px 12px 16px;
+  background: rgba(20, 24, 50, 0.85);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(100, 136, 255, 0.25);
+  border-radius: 12px; outline: none;
+  color: #e0e6f0; font-size: 15px;
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+#search-box::placeholder { color: #5a6480; }
+#search-box:focus {
+  border-color: rgba(100, 136, 255, 0.55);
+  box-shadow: 0 0 20px rgba(100, 136, 255, 0.15);
+}
+#search-icon {
+  position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+  color: #5a6480; font-size: 16px; pointer-events: none;
+}
+#autocomplete {
+  display: none; margin-top: 6px;
+  background: rgba(20, 24, 50, 0.92);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(100, 136, 255, 0.2);
+  border-radius: 10px; overflow: hidden;
+}
+#autocomplete.show { display: block; }
+.autocomplete-item {
+  padding: 10px 16px; cursor: pointer;
+  display: flex; justify-content: space-between; align-items: center;
+  transition: background 0.15s;
+  border-bottom: 1px solid rgba(100, 136, 255, 0.06);
+}
+.autocomplete-item:last-child { border-bottom: none; }
+.autocomplete-item:hover, .autocomplete-item.active {
+  background: rgba(100, 136, 255, 0.12);
+}
+.autocomplete-item .name { font-size: 14px; color: #e0e6f0; }
+.autocomplete-item .meta { font-size: 12px; color: #5a6480; }
+
+/* Filter panel */
+#filter-panel {
+  position: fixed; top: 80px; left: 20px;
+  z-index: 100; width: 220px;
+  background: rgba(20, 24, 50, 0.85);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(100, 136, 255, 0.2);
+  border-radius: 14px; padding: 18px;
+}
+#filter-panel h3 {
+  font-size: 13px; color: #6488ff; margin-bottom: 12px;
+  text-transform: uppercase; letter-spacing: 1.5px; font-weight: 600;
+}
+.filter-section { margin-bottom: 16px; }
+.filter-section:last-child { margin-bottom: 0; }
+.filter-section label.section-title {
+  font-size: 12px; color: #8892b0; display: block; margin-bottom: 8px;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.tag-filter-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 0; cursor: pointer; user-select: none;
+}
+.tag-filter-row input[type="checkbox"] { display: none; }
+.tag-check {
+  width: 18px; height: 18px; border-radius: 4px;
+  border: 2px solid #3a4260; display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s; font-size: 12px; color: transparent;
+}
+.tag-filter-row input:checked + .tag-check {
+  border-color: #6488ff; background: rgba(100, 136, 255, 0.2);
+  color: #6488ff;
+}
+.tag-dot {
+  width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+}
+.tag-filter-label { font-size: 13px; color: #c0c8e0; }
+.tag-filter-count { font-size: 11px; color: #5a6480; margin-left: auto; }
+
+/* Province selector */
+#province-select {
+  width: 100%; padding: 8px 10px;
+  background: rgba(15, 18, 40, 0.7);
+  border: 1px solid rgba(100, 136, 255, 0.2);
+  border-radius: 8px; color: #c0c8e0; font-size: 13px;
+  outline: none; cursor: pointer; max-height: 200px;
+}
+#province-select option { background: #141832; color: #c0c8e0; }
+
+/* Legend */
+#legend {
+  position: fixed; bottom: 24px; right: 20px;
+  z-index: 100;
+  background: rgba(20, 24, 50, 0.85);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(100, 136, 255, 0.2);
+  border-radius: 12px; padding: 14px 18px;
+}
+#legend h4 {
+  font-size: 12px; color: #6488ff; margin-bottom: 10px;
+  text-transform: uppercase; letter-spacing: 1.5px; font-weight: 600;
+}
+.legend-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 0; font-size: 13px; color: #a0a8c0;
+}
+.legend-dot {
+  width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+  box-shadow: 0 0 6px currentColor;
+}
+.legend-dot.gold { background: #FFD700; color: #FFD700; box-shadow: 0 0 8px rgba(255,215,0,0.6); }
+.legend-dot.silver { background: #C0C0C0; color: #C0C0C0; box-shadow: 0 0 8px rgba(192,192,192,0.5); }
+.legend-dot.blue { background: #4A90D9; color: #4A90D9; box-shadow: 0 0 8px rgba(74,144,217,0.5); }
+.legend-dot.green { background: #4ECDC4; color: #4ECDC4; box-shadow: 0 0 8px rgba(78,205,196,0.5); }
+.legend-dot.gray { background: #8892B0; color: #8892B0; box-shadow: 0 0 8px rgba(136,146,176,0.4); }
+
+/* Stats bar */
+#stats-bar {
+  position: fixed; top: 24px; right: 20px;
+  z-index: 100;
+  background: rgba(20, 24, 50, 0.75);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(100, 136, 255, 0.15);
+  border-radius: 10px; padding: 10px 16px;
+  font-size: 13px; color: #8892b0;
+}
+#stats-bar span { color: #6488ff; font-weight: 600; }
+
+/* Detail card */
+#detail-card {
+  display: none; position: fixed;
+  z-index: 200;
+  background: rgba(20, 24, 50, 0.88);
+  backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(100, 136, 255, 0.3);
+  border-radius: 16px; padding: 24px;
+  min-width: 280px; max-width: 420px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4), 0 0 30px rgba(100, 136, 255, 0.08);
+  animation: cardIn 0.25s ease;
+}
+@keyframes cardIn { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+#detail-card.show { display: block; }
+#card-close {
+  position: absolute; top: 12px; right: 14px;
+  background: none; border: none; color: #5a6480;
+  font-size: 18px; cursor: pointer; padding: 4px;
+  transition: color 0.2s;
+}
+#card-close:hover { color: #e0e6f0; }
+#card-name { font-size: 18px; font-weight: 700; color: #e8ecf4; margin-bottom: 8px; padding-right: 24px; }
+#card-location { font-size: 13px; color: #8892b0; margin-bottom: 12px; }
+#card-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.badge {
+  padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600;
+  letter-spacing: 0.5px;
+}
+.badge-985 { background: rgba(255, 215, 0, 0.18); color: #FFD700; border: 1px solid rgba(255, 215, 0, 0.35); }
+.badge-211 { background: rgba(192, 192, 192, 0.15); color: #C0C0C0; border: 1px solid rgba(192, 192, 192, 0.3); }
+.badge-一本 { background: rgba(74, 144, 217, 0.15); color: #4A90D9; border: 1px solid rgba(74, 144, 217, 0.3); }
+.badge-二本 { background: rgba(78, 205, 196, 0.12); color: #4ECDC4; border: 1px solid rgba(78, 205, 196, 0.25); }
+.badge-专科 { background: rgba(136, 146, 176, 0.12); color: #8892B0; border: 1px solid rgba(136, 146, 176, 0.25); }
+.badge-none { background: rgba(136, 146, 176, 0.1); color: #8892B0; border: 1px solid rgba(136, 146, 176, 0.2); }
+
+/* Type badges */
+.badge-type-综合 { background: rgba(100, 130, 180, 0.15); color: #6482B4; border: 1px solid rgba(100, 130, 180, 0.35); }
+.badge-type-理工 { background: rgba(74, 144, 217, 0.15); color: #4A90D9; border: 1px solid rgba(74, 144, 217, 0.35); }
+.badge-type-师范 { background: rgba(46, 204, 113, 0.15); color: #2ECC71; border: 1px solid rgba(46, 204, 113, 0.35); }
+.badge-type-医学 { background: rgba(231, 76, 60, 0.15); color: #E74C3C; border: 1px solid rgba(231, 76, 60, 0.35); }
+.badge-type-农林 { background: rgba(39, 174, 96, 0.15); color: #27AE60; border: 1px solid rgba(39, 174, 96, 0.35); }
+.badge-type-财经 { background: rgba(241, 196, 15, 0.18); color: #F1C40F; border: 1px solid rgba(241, 196, 15, 0.35); }
+.badge-type-政法 { background: rgba(155, 89, 182, 0.15); color: #9B59B6; border: 1px solid rgba(155, 89, 182, 0.35); }
+.badge-type-语言 { background: rgba(236, 112, 163, 0.15); color: #EC70A3; border: 1px solid rgba(236, 112, 163, 0.35); }
+.badge-type-艺术 { background: rgba(243, 156, 18, 0.15); color: #F39C12; border: 1px solid rgba(243, 156, 18, 0.35); }
+.badge-type-体育 { background: rgba(0, 206, 209, 0.15); color: #00CED1; border: 1px solid rgba(0, 206, 209, 0.35); }
+.badge-type-民族 { background: rgba(160, 120, 60, 0.15); color: #A0783C; border: 1px solid rgba(160, 120, 60, 0.35); }
+.badge-type-专科 { background: rgba(136, 146, 176, 0.12); color: #8892B0; border: 1px solid rgba(136, 146, 176, 0.25); }
+.badge-type-学院 { background: rgba(136, 146, 176, 0.12); color: #8892B0; border: 1px solid rgba(136, 146, 176, 0.25); }
+.badge-type-其他 { background: rgba(136, 146, 176, 0.1); color: #8892B0; border: 1px solid rgba(136, 146, 176, 0.2); }
+
+/* Wenli badge */
+.badge-wenli { background: rgba(100, 200, 255, 0.12); color: #64C8FF; border: 1px solid rgba(100, 200, 255, 0.3); }
+
+/* Major badge */
+.badge-major { background: rgba(255, 180, 100, 0.12); color: #FFB464; border: 1px solid rgba(255, 180, 100, 0.25); font-weight: 500; }
+
+/* Campus badge */
+.badge-campus-main { background: rgba(46, 204, 113, 0.18); color: #2ECC71; border: 1px solid rgba(46, 204, 113, 0.4); }
+.badge-campus-branch { background: rgba(243, 156, 18, 0.18); color: #F39C12; border: 1px solid rgba(243, 156, 18, 0.4); }
+
+/* Nature badge */
+.badge-nature-公办 { background: rgba(46, 204, 113, 0.15); color: #2ECC71; border: 1px solid rgba(46, 204, 113, 0.35); }
+.badge-nature-民办 { background: rgba(231, 76, 60, 0.15); color: #E74C3C; border: 1px solid rgba(231, 76, 60, 0.35); }
+.badge-nature-中外合作 { background: rgba(52, 152, 219, 0.15); color: #3498DB; border: 1px solid rgba(52, 152, 219, 0.35); }
+.badge-nature-境外合作 { background: rgba(155, 89, 182, 0.15); color: #9B59B6; border: 1px solid rgba(155, 89, 182, 0.35); }
+
+/* Filter select dropdowns */
+.filter-select {
+  width: 100%; padding: 8px 10px;
+  background: rgba(15, 18, 40, 0.7);
+  border: 1px solid rgba(100, 136, 255, 0.2);
+  border-radius: 8px; color: #c0c8e0; font-size: 13px;
+  outline: none; cursor: pointer;
+}
+.filter-select option { background: #141832; color: #c0c8e0; }
+
+/* Student province selector */
+#student-province-wrapper {
+  position: fixed; top: 24px; left: 20px; z-index: 100;
+  background: rgba(20, 24, 50, 0.85);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(100, 136, 255, 0.2);
+  border-radius: 14px; padding: 14px 18px;
+  min-width: 160px;
+}
+#student-province-wrapper label {
+  font-size: 12px; color: #8892b0; display: block; margin-bottom: 8px;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+#student-province-select {
+  width: 100%; padding: 8px 10px;
+  background: rgba(15, 18, 40, 0.7);
+  border: 1px solid rgba(100, 136, 255, 0.2);
+  border-radius: 8px; color: #c0c8e0; font-size: 13px;
+  outline: none; cursor: pointer;
+}
+#student-province-select option { background: #141832; color: #c0c8e0; }
+
+/* Card scores section */
+#card-scores {
+  margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid rgba(100, 136, 255, 0.15);
+}
+#card-scores-header {
+  font-size: 12px; color: #6488ff; margin-bottom: 8px;
+  text-transform: uppercase; letter-spacing: 1px; font-weight: 600;
+}
+#card-scores-data {
+  display: flex; gap: 12px; flex-wrap: wrap;
+}
+.score-item {
+  font-size: 14px; font-weight: 600;
+}
+.score-item .score-year {
+  font-size: 11px; color: #5a6480; font-weight: 400;
+  margin-right: 4px;
+}
+#card-scores-none {
+  font-size: 13px; color: #5a6480; font-style: italic;
+}
+#card-scores-loading {
+  font-size: 13px; color: #5a6480; font-style: italic;
+}
+
+/* Website link button */
+.card-website {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-top: 12px; padding: 8px 16px;
+  background: rgba(100, 136, 255, 0.1);
+  border: 1px solid rgba(100, 136, 255, 0.25);
+  border-radius: 8px; color: #6488ff;
+  font-size: 13px; text-decoration: none;
+  transition: all 0.2s;
+}
+.card-website:hover {
+  background: rgba(100, 136, 255, 0.2);
+  border-color: rgba(100, 136, 255, 0.5);
+  color: #88a8ff;
+}
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="loading-overlay">
+  <div class="loader-ring"></div>
+  <p>加载地图数据中...</p>
+</div>
+
+<!-- Disclaimer -->
+<div id="disclaimer-overlay">
+  <div id="disclaimer-box">
+    <h3>免责声明</h3>
+    <p>该网站为个人免费对外开放，所提供数据只做参考。</p>
+    <button id="disclaimer-ok">知道了</button>
+  </div>
+</div>
+
+<!-- Map -->
+<div id="map-container"></div>
+
+<!-- Search bar -->
+<div id="search-wrapper">
+  <input type="text" id="search-box" placeholder="搜索大学名称..." autocomplete="off">
+  <span id="search-icon">&#128269;</span>
+  <div id="autocomplete"></div>
+</div>
+
+<!-- Filter panel -->
+<div id="filter-panel">
+  <h3>筛选</h3>
+  <div class="filter-section">
+    <label class="section-title">标签</label>
+    <label class="tag-filter-row">
+      <input type="checkbox" data-tag="985" checked>
+      <span class="tag-check">&#10003;</span>
+      <span class="tag-dot" style="background:#FFD700; box-shadow:0 0 6px rgba(255,215,0,0.5);"></span>
+      <span class="tag-filter-label">985</span>
+      <span class="tag-filter-count" id="count-985">0</span>
+    </label>
+    <label class="tag-filter-row">
+      <input type="checkbox" data-tag="211" checked>
+      <span class="tag-check">&#10003;</span>
+      <span class="tag-dot" style="background:#C0C0C0; box-shadow:0 0 6px rgba(192,192,192,0.5);"></span>
+      <span class="tag-filter-label">211</span>
+      <span class="tag-filter-count" id="count-211">0</span>
+    </label>
+    <label class="tag-filter-row">
+      <input type="checkbox" data-tag="一本" checked>
+      <span class="tag-check">&#10003;</span>
+      <span class="tag-dot" style="background:#4A90D9; box-shadow:0 0 6px rgba(74,144,217,0.5);"></span>
+      <span class="tag-filter-label">一本</span>
+      <span class="tag-filter-count" id="count-一本">0</span>
+    </label>
+    <label class="tag-filter-row">
+      <input type="checkbox" data-tag="二本" checked>
+      <span class="tag-check">&#10003;</span>
+      <span class="tag-dot" style="background:#4ECDC4; box-shadow:0 0 6px rgba(78,205,196,0.5);"></span>
+      <span class="tag-filter-label">二本</span>
+      <span class="tag-filter-count" id="count-二本">0</span>
+    </label>
+    <label class="tag-filter-row">
+      <input type="checkbox" data-tag="专科" checked>
+      <span class="tag-check">&#10003;</span>
+      <span class="tag-dot" style="background:#8892B0; box-shadow:0 0 6px rgba(136,146,176,0.4);"></span>
+      <span class="tag-filter-label">专科</span>
+      <span class="tag-filter-count" id="count-专科">0</span>
+    </label>
+  </div>
+  <div class="filter-section">
+    <label class="section-title">省份</label>
+    <select id="province-select" size="8">
+      <option value="" selected>全部省份</option>
+    </select>
+  </div>
+  <div class="filter-section">
+    <label class="section-title">学校类型</label>
+    <select id="type-select" class="filter-select">
+      <option value="" selected>全部类型</option>
+    </select>
+  </div>
+  <div class="filter-section">
+    <label class="section-title">文理科</label>
+    <select id="wenli-select" class="filter-select">
+      <option value="" selected>全部</option>
+    </select>
+  </div>
+  <div class="filter-section">
+    <label class="section-title">办学性质</label>
+    <select id="nature-select" class="filter-select">
+      <option value="" selected>全部</option>
+      <option value="公办">公办</option>
+      <option value="民办">民办</option>
+      <option value="中外合作">中外合作</option>
+      <option value="境外合作">境外合作</option>
+    </select>
+  </div>
+</div>
+
+<!-- Student province selector -->
+<div id="student-province-wrapper">
+  <label>考生省份</label>
+  <select id="student-province-select">
+    <option value="北京市">北京市</option>
+  </select>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <h4>图例</h4>
+  <div class="legend-item"><span class="legend-dot gold"></span>985</div>
+  <div class="legend-item"><span class="legend-dot silver"></span>211</div>
+  <div class="legend-item"><span class="legend-dot blue"></span>一本</div>
+  <div class="legend-item"><span class="legend-dot green"></span>二本</div>
+  <div class="legend-item"><span class="legend-dot gray"></span>专科</div>
+</div>
+
+<!-- Stats bar -->
+<div id="stats-bar">
+  共 <span id="stats-total">0</span> 所大学，当前显示 <span id="stats-count">0</span> 所
+</div>
+
+<!-- Detail card -->
+<div id="detail-card">
+  <button id="card-close">&times;</button>
+  <div id="card-name"></div>
+  <div id="card-location"></div>
+  <div id="card-tags"></div>
+  <div id="card-website-container"></div>
+  <div id="card-scores">
+    <div id="card-scores-loading">加载中...</div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // --- State ---
+  let allUniversities = [];
+  let chart = null;
+  let activeFilters = { tags: new Set(['985','211','一本','二本','专科']), province: '', type: '', wenli: '', nature: '' };
+  let selectedMarkerIndex = -1;
+  let searchIndex = -1; // for keyboard nav in autocomplete
+  let highlightedOrigStyle = null; // { itemStyle, symbolSize } saved before highlight
+  let highlightedDataIdx = -1; // index in current series data array
+  let geoData = null; // GeoJSON data for province center lookup
+  let allCities = []; // City data from cities.json
+  let citiesBoundary = null; // GeoJSON for city boundaries (china_cities map)
+  let allScores = null; // Admission scores from scores.json
+  let allWebsites = {}; // University websites from websites.json
+  let studentProvince = '北京市'; // Student home province
+
+  // --- Color / size helpers ---
+  function getTagInfo(tags) {
+    if (tags.includes('985'))  return { color: '#FFD700', size: 20, priority: 0, label: '985' };
+    if (tags.includes('211'))  return { color: '#C0C0C0', size: 16, priority: 1, label: '211' };
+    if (tags.includes('一本')) return { color: '#4A90D9', size: 14, priority: 2, label: '一本' };
+    if (tags.includes('二本')) return { color: '#4ECDC4', size: 12, priority: 3, label: '二本' };
+    return { color: '#8892B0', size: 10, priority: 4, label: '专科' };
+  }
+
+  // --- Fetch data ---
+  async function loadData() {
+    const [geoRes, uniRes, cityRes, cityBoundaryRes] = await Promise.all([
+      fetch('data/china.geojson'),
+      fetch('data/universities.json?v=34'),
+      fetch('data/cities.json'),
+      fetch('data/cities_boundary.geojson')
+    ]);
+    if (!geoRes.ok) throw new Error('Failed to load china.geojson');
+    if (!uniRes.ok) throw new Error('Failed to load universities.json');
+    if (!cityRes.ok) throw new Error('Failed to load cities.json');
+    if (!cityBoundaryRes.ok) throw new Error('Failed to load cities_boundary.geojson');
+    geoData = await geoRes.json();
+    allUniversities = await uniRes.json();
+    allCities = await cityRes.json();
+    citiesBoundary = await cityBoundaryRes.json();
+
+    // Load scores (graceful error handling)
+    try {
+      const scoresRes = await fetch('data/scores.json?v=3');
+      if (scoresRes.ok) allScores = await scoresRes.json();
+    } catch(e) {
+      console.warn('Failed to load scores.json:', e);
+      allScores = null;
+    }
+
+    // Load websites (graceful error handling)
+    try {
+      const websitesRes = await fetch('data/websites.json?v=2');
+      if (websitesRes.ok) allWebsites = await websitesRes.json();
+    } catch(e) {
+      console.warn('Failed to load websites.json:', e);
+      allWebsites = {};
+    }
+
+    return geoData;
+  }
+
+  // --- Init chart ---
+  function initChart(geoData) {
+    chart = echarts.init(document.getElementById('map-container'));
+    echarts.registerMap('china', geoData);
+    echarts.registerMap('china_cities', citiesBoundary);
+
+    const option = buildOption();
+    chart.setOption(option);
+
+    // Resize handler
+    window.addEventListener('resize', () => chart && chart.resize());
+
+    // Manual zoom via wheel — only change zoom, not center
+    document.getElementById('map-container').addEventListener('wheel', function(e) {
+      e.preventDefault();
+      const opt = chart.getOption();
+      const geo0 = Array.isArray(opt.geo) ? opt.geo[0] : opt.geo;
+      const currentZoom = geo0.zoom || 1.2;
+      const factor = e.deltaY < 0 ? 1.45 : 1/1.45;
+      const newZoom = Math.min(1200, Math.max(0.8, currentZoom * factor));
+      closeDetailCard();
+      const showGeoLabel = newZoom < 1.5;
+      const geoLabelFontSize = Math.min(20, Math.max(10, Math.round(14 * newZoom / 1.2)));
+      chart.setOption({
+        geo: [{
+          zoom: newZoom,
+          animation: false,
+          label: { show: showGeoLabel, color: '#556688', fontSize: geoLabelFontSize }
+        }, {
+          zoom: newZoom,
+          animation: false
+        }],
+        series: [{}, {
+          label: {
+            show: newZoom >= 10,
+            fontSize: Math.min(24, Math.max(10, Math.round(10 * newZoom)))
+          }
+        }]
+      });
+    }, { passive: false });
+
+    // --- Left-click drag to pan the map ---
+    let dragStartX, dragStartY, startCenter, dragging;
+
+    document.getElementById('map-container').addEventListener('mousedown', function(e) {
+      if (e.button !== 0) return;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragging = false;
+      const opt = chart.getOption();
+      const geo0 = Array.isArray(opt.geo) ? opt.geo[0] : opt.geo;
+      startCenter = geo0.center ? geo0.center.slice() : [104, 36];
+
+      document.addEventListener('mousemove', onDragMove);
+      document.addEventListener('mouseup', onDragUp);
+    });
+
+    function onDragMove(e) {
+      var dx = e.clientX - dragStartX;
+      var dy = e.clientY - dragStartY;
+      // Consider it a drag if moved more than 3px
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        if (!dragging) closeDetailCard();
+        dragging = true;
+      }
+      if (!dragging) return;
+
+      // Inverse-scale: pixels → geo degrees
+      var opt = chart.getOption();
+      var geo0 = Array.isArray(opt.geo) ? opt.geo[0] : opt.geo;
+      var zoom = geo0.zoom || 1;
+      var container = document.getElementById('map-container');
+      // Approximate longitude range ~33° at zoom=1, latitude range ~38°
+      var lngPerPixel = 33 / (container.clientWidth * zoom);
+      var latPerPixel = 38 / (container.clientHeight * zoom);
+
+      const newCenter = [
+        startCenter[0] - dx * lngPerPixel,
+        startCenter[1] + dy * latPerPixel
+      ];
+      chart.setOption({
+        geo: [{
+          center: newCenter,
+          animation: false
+        }, {
+          center: newCenter,
+          animation: false
+        }]
+      });
+    }
+
+    function onDragUp() {
+      document.removeEventListener('mousemove', onDragMove);
+      document.removeEventListener('mouseup', onDragUp);
+    }
+
+    // Click on map background → dismiss detail card
+    chart.getZr().on('click', function(e) {
+      if (!e.target) closeDetailCard();
+    });
+
+    // Click on scatter point → show detail card (skip if it was a drag)
+    chart.on('click', 'series.scatter', function(params) {
+      if (dragging) return;
+      if (params.data && params.data._idx !== undefined) {
+        showDetailCard(params.data._idx, params.event.offsetX, params.event.offsetY);
+      }
+    });
+
+    // Update stats
+    updateStats();
+  }
+
+  // --- Build scatter data with filtering and sampling ---
+  function buildScatterData() {
+    const filtered = [];
+    for (let i = 0; i < allUniversities.length; i++) {
+      const u = allUniversities[i];
+      const info = getTagInfo(u.t);
+
+      // Tag filter
+      if (!activeFilters.tags.has(info.label)) continue;
+
+      // Province filter
+      if (activeFilters.province && u.p !== activeFilters.province) continue;
+
+      // Type filter
+      if (activeFilters.type && u.type !== activeFilters.type) continue;
+
+      // Wenli filter
+      if (activeFilters.wenli && u.wenli !== activeFilters.wenli) continue;
+
+      // Nature filter
+      if (activeFilters.nature && u.nature !== activeFilters.nature) continue;
+
+      filtered.push({
+        value: [u.lng, u.lat, info.size, info.priority],
+        itemStyle: { color: info.color },
+        _idx: i,
+        _name: u.n
+      });
+    }
+    return filtered;
+  }
+
+  // --- Sampling disabled: show all filtered universities ---
+  function sampleData(data) {
+    return data;
+  }
+
+  // --- Build full ECharts option ---
+  function buildOption() {
+    const scatterData = sampleData(buildScatterData());
+    const zoom = (() => {
+      if (!chart) return 1.2;
+      const geoOpt = chart.getOption()?.geo;
+      if (!geoOpt) return 1.2;
+      if (Array.isArray(geoOpt)) return geoOpt[0]?.zoom || 1.2;
+      return geoOpt.zoom || 1.2;
+    })();
+    const showCityLabels = zoom >= 10;
+    const cityLabelFontSize = Math.min(24, Math.max(10, Math.round(10 * zoom)));
+    const cityData = allCities.map(c => ({ value: [c.lng, c.lat], name: c.n }));
+
+    return {
+      backgroundColor: 'transparent',
+      geo: [{
+        map: 'china',
+        roam: false,
+        zoom: 1.2,
+        center: [104, 36],
+        scaleLimit: { min: 0.8, max: 1200 },
+        itemStyle: {
+          areaColor: 'rgba(15, 20, 45, 0.5)',
+          borderColor: 'rgba(0, 200, 255, 0.8)',
+          borderWidth: 0.8
+        },
+        emphasis: {
+          itemStyle: {
+            areaColor: 'rgba(40, 60, 120, 0.5)',
+            borderColor: 'rgba(100, 160, 255, 0.6)',
+            borderWidth: 1.2
+          },
+          label: { show: true, color: '#8899CC' }
+        },
+        select: { disabled: true },
+        label: { show: true, color: '#556688', fontSize: 14 }
+      }, {
+        map: 'china_cities',
+        roam: false,
+        silent: true,
+        zoom: 1.2,
+        center: [104, 36],
+        scaleLimit: { min: 0.8, max: 1200 },
+        itemStyle: {
+          areaColor: 'transparent',
+          borderColor: 'rgba(100,160,255,0.3)',
+          borderWidth: 0.8
+        },
+        label: { show: false },
+        zlevel: 0
+      }],
+      series: [{
+        type: 'scatter',
+        coordinateSystem: 'geo',
+        data: scatterData,
+        symbol: 'circle',
+        symbolSize: function(val) { return val[2]; },
+        itemStyle: {},
+        emphasis: {
+          scale: 2.5
+        },
+        animation: false,
+        zlevel: 1
+      }, {
+        type: 'scatter',
+        coordinateSystem: 'geo',
+        data: cityData,
+        symbol: 'circle',
+        symbolSize: 2,
+        itemStyle: { color: 'transparent' },
+        label: {
+          show: showCityLabels,
+          formatter: function(params) { return params.name; },
+          position: 'right',
+          color: '#AAB8D0',
+          fontSize: cityLabelFontSize,
+          fontWeight: 'bold',
+          textShadowColor: 'rgba(0,0,0,0.8)',
+          textShadowBlur: 3
+        },
+        animation: false,
+        zlevel: 2
+      }]
+    };
+  }
+
+  // --- Refresh scatter (after filter change or zoom) ---
+  function refreshScatter() {
+    if (!chart) return;
+    const scatterData = sampleData(buildScatterData());
+    chart.setOption({ series: [{ data: scatterData }] });
+    updateStats();
+    refreshLabels();
+  }
+
+  // --- Refresh labels (geo province) based on current zoom ---
+  function refreshLabels() {
+    if (!chart) return;
+    const zoom = (() => {
+      const geoOpt = chart.getOption()?.geo;
+      if (!geoOpt) return 1;
+      if (Array.isArray(geoOpt)) return geoOpt[0]?.zoom || 1;
+      return geoOpt.zoom || 1;
+    })();
+    const showGeoLabel = zoom < 1.5;
+    const geoLabelFontSize = Math.min(20, Math.max(10, Math.round(14 * zoom / 1.2)));
+    const showCityLabels = zoom >= 10;
+    const cityLabelFontSize = Math.min(24, Math.max(10, Math.round(10 * zoom)));
+    chart.setOption({
+      geo: [{
+        label: {
+          show: showGeoLabel,
+          color: '#556688',
+          fontSize: geoLabelFontSize
+        }
+      }, {}],
+      series: [{
+      }, {
+        label: {
+          show: showCityLabels,
+          fontSize: cityLabelFontSize
+        }
+      }]
+    });
+  }
+
+  // --- Update stats display ---
+  function updateStats() {
+    const data = chart ? (chart.getOption().series[0]?.data || []) : [];
+    document.getElementById('stats-count').textContent = data.length;
+    document.getElementById('stats-total').textContent = allUniversities.length;
+  }
+
+  // --- Detail card ---
+  function showDetailCard(idx, px, py) {
+    const u = allUniversities[idx];
+    if (!u) return;
+    selectedMarkerIndex = idx;
+
+    const card = document.getElementById('detail-card');
+    document.getElementById('card-name').textContent = u.n;
+    document.getElementById('card-location').textContent = u.p + (u.c ? ' · ' + u.c : '');
+
+    const tagsContainer = document.getElementById('card-tags');
+    tagsContainer.innerHTML = '';
+    if (u.t.length === 0) {
+      const b = document.createElement('span');
+      b.className = 'badge badge-none';
+      b.textContent = '普通院校';
+      tagsContainer.appendChild(b);
+    } else {
+      u.t.forEach(tag => {
+        const b = document.createElement('span');
+        b.className = 'badge badge-' + tag;
+        b.textContent = tag;
+        tagsContainer.appendChild(b);
+      });
+    }
+    // Type badge
+    if (u.type) {
+      const tb = document.createElement('span');
+      tb.className = 'badge badge-type-' + u.type;
+      tb.textContent = u.type;
+      tagsContainer.appendChild(tb);
+    }
+    // Wenli badge
+    if (u.wenli) {
+      const wb = document.createElement('span');
+      wb.className = 'badge badge-wenli';
+      wb.textContent = u.wenli;
+      tagsContainer.appendChild(wb);
+    }
+    // Major badge
+    if (u.major) {
+      const mb = document.createElement('span');
+      mb.className = 'badge badge-major';
+      mb.textContent = '🎓 ' + u.major;
+      tagsContainer.appendChild(mb);
+    }
+    // Campus badge
+    if (u.campus === 'main') {
+      const cb = document.createElement('span');
+      cb.className = 'badge badge-campus-main';
+      cb.textContent = '主校区';
+      tagsContainer.appendChild(cb);
+    } else if (u.campus === 'branch') {
+      const cb = document.createElement('span');
+      cb.className = 'badge badge-campus-branch';
+      cb.textContent = '分校区';
+      tagsContainer.appendChild(cb);
+    }
+    // Nature badge
+    if (u.nature) {
+      const nb = document.createElement('span');
+      nb.className = 'badge badge-nature-' + u.nature;
+      nb.textContent = u.nature;
+      tagsContainer.appendChild(nb);
+    }
+
+    // Website link (try exact name match, then base-name fallback)
+    const websiteContainer = document.getElementById('card-website-container');
+    websiteContainer.innerHTML = '';
+    let websiteUrl = allWebsites[u.n];
+    if (!websiteUrl) {
+      // Fallback: strip parenthetical suffixes like (xx校区)
+      const baseName = u.n.replace(/\s*\(.*?\)\s*/g, '').trim();
+      if (baseName !== u.n) {
+        websiteUrl = allWebsites[baseName];
+      }
+    }
+    if (websiteUrl) {
+      const link = document.createElement('a');
+      link.href = websiteUrl;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.className = 'card-website';
+      link.textContent = '🌐 官方网站';
+      websiteContainer.appendChild(link);
+    }
+
+    // Position card near click, but keep in viewport
+    const cw = 360, ch = 200;
+    let left = px + 20, top = py - 40;
+    if (left + cw > window.innerWidth - 20) left = px - cw - 20;
+    if (top + ch > window.innerHeight - 20) top = window.innerHeight - ch - 20;
+    if (top < 20) top = 20;
+    if (left < 20) left = 20;
+
+    card.style.left = left + 'px';
+    card.style.top = top + 'px';
+    card.classList.add('show');
+
+    // Update scores for this university
+    updateCardScores();
+
+    // Highlight marker
+    highlightMarker(idx);
+  }
+
+  function closeDetailCard() {
+    document.getElementById('detail-card').classList.remove('show');
+    unhighlightMarker();
+    selectedMarkerIndex = -1;
+  }
+
+  function highlightMarker(idx) {
+    if (!chart) return;
+    const scatterData = chart.getOption().series[0].data;
+    // Find the point in current data
+    let pos = -1;
+    for (let i = 0; i < scatterData.length; i++) {
+      if (scatterData[i]._idx === idx) { pos = i; break; }
+    }
+    if (pos === -1) return;
+    // Shallow-copy array
+    const newData = scatterData.slice();
+    // If another point was already highlighted, restore it first
+    if (highlightedDataIdx >= 0 && highlightedOrigStyle && highlightedDataIdx < scatterData.length) {
+      newData[highlightedDataIdx] = {
+        ...scatterData[highlightedDataIdx],
+        itemStyle: highlightedOrigStyle.itemStyle,
+        symbolSize: highlightedOrigStyle.symbolSize
+      };
+    }
+    // Save original styles of the new target
+    highlightedDataIdx = pos;
+    highlightedOrigStyle = {
+      itemStyle: scatterData[pos].itemStyle ? { ...scatterData[pos].itemStyle } : {},
+      symbolSize: scatterData[pos].symbolSize
+    };
+    // Apply highlight to the target point
+    newData[pos] = {
+      ...scatterData[pos],
+      itemStyle: {
+        color: '#ffffff',
+        shadowBlur: 20,
+        shadowColor: 'rgba(255,255,255,0.7)'
+      },
+      symbolSize: (scatterData[pos].value[2] || 4) * 3
+    };
+    chart.setOption({ series: [{ data: newData }] });
+  }
+
+  function unhighlightMarker() {
+    if (!chart || highlightedDataIdx < 0 || !highlightedOrigStyle) return;
+    const scatterData = chart.getOption().series[0].data;
+    if (highlightedDataIdx >= scatterData.length) {
+      highlightedDataIdx = -1;
+      highlightedOrigStyle = null;
+      return;
+    }
+    // Shallow-copy array, restore only the highlighted point
+    const newData = scatterData.slice();
+    newData[highlightedDataIdx] = {
+      ...scatterData[highlightedDataIdx],
+      itemStyle: highlightedOrigStyle.itemStyle,
+      symbolSize: highlightedOrigStyle.symbolSize
+    };
+    highlightedDataIdx = -1;
+    highlightedOrigStyle = null;
+    chart.setOption({ series: [{ data: newData }] });
+  }
+
+  // --- Navigate to university ---
+  function navigateToUniversity(idx) {
+    const u = allUniversities[idx];
+    if (!u || !chart) return;
+
+    chart.setOption({
+      geo: [{
+        center: [u.lng, u.lat],
+        zoom: 6,
+        animationDurationUpdate: 600,
+        animationEasingUpdate: 'cubicOut',
+        label: { show: false }
+      }, {
+        center: [u.lng, u.lat],
+        zoom: 6,
+        animationDurationUpdate: 600,
+        animationEasingUpdate: 'cubicOut'
+      }]
+    });
+
+    // Show card after animation
+    setTimeout(() => {
+      const pos = chart.convertToPixel('geo', [u.lng, u.lat]);
+      if (pos) showDetailCard(idx, pos[0], pos[1]);
+    }, 650);
+  }
+
+  // --- Search ---
+  function setupSearch() {
+    const input = document.getElementById('search-box');
+    const dropdown = document.getElementById('autocomplete');
+    let items = [];
+
+    input.addEventListener('input', function() {
+      const q = this.value.trim().toLowerCase();
+      searchIndex = -1;
+
+      if (q.length === 0) {
+        dropdown.classList.remove('show');
+        dropdown.innerHTML = '';
+        items = [];
+        return;
+      }
+
+      // Fuzzy match
+      const matches = [];
+      for (let i = 0; i < allUniversities.length && matches.length < 50; i++) {
+        const u = allUniversities[i];
+        if (u.n.toLowerCase().includes(q)) {
+          matches.push(i);
+        }
+      }
+
+      // Sort: exact start match first, then by name length
+      matches.sort((a, b) => {
+        const na = allUniversities[a].n.toLowerCase();
+        const nb = allUniversities[b].n.toLowerCase();
+        const aStarts = na.startsWith(q) ? 0 : 1;
+        const bStarts = nb.startsWith(q) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        return na.length - nb.length;
+      });
+
+      items = matches.slice(0, 8);
+      dropdown.innerHTML = '';
+
+      if (items.length === 0) {
+        dropdown.classList.remove('show');
+        return;
+      }
+
+      items.forEach((idx, i) => {
+        const u = allUniversities[idx];
+        const div = document.createElement('div');
+        div.className = 'autocomplete-item';
+        div.dataset.index = i;
+
+        const info = getTagInfo(u.t);
+        const tagLabel = info.label;
+        const typeLabel = u.type || '';
+
+        div.innerHTML =
+          '<span class="name">' + highlightMatch(u.n, q) + '</span>' +
+          '<span class="meta">' + u.p + (tagLabel ? ' · ' + tagLabel : '') + (typeLabel ? ' · ' + typeLabel : '') + '</span>';
+
+        div.addEventListener('click', () => selectSearchResult(idx));
+        dropdown.appendChild(div);
+      });
+
+      dropdown.classList.add('show');
+    });
+
+    input.addEventListener('keydown', function(e) {
+      if (!dropdown.classList.contains('show') || items.length === 0) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        searchIndex = Math.min(searchIndex + 1, items.length - 1);
+        updateAutocompleteHighlight(dropdown, searchIndex);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        searchIndex = Math.max(searchIndex - 1, 0);
+        updateAutocompleteHighlight(dropdown, searchIndex);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (searchIndex >= 0 && searchIndex < items.length) {
+          selectSearchResult(items[searchIndex]);
+        } else if (items.length > 0) {
+          selectSearchResult(items[0]);
+        }
+      } else if (e.key === 'Escape') {
+        dropdown.classList.remove('show');
+        input.blur();
+      }
+    });
+
+    // Close dropdown on outside click
+    document.addEventListener('click', function(e) {
+      if (!document.getElementById('search-wrapper').contains(e.target)) {
+        dropdown.classList.remove('show');
+      }
+    });
+
+    function selectSearchResult(idx) {
+      dropdown.classList.remove('show');
+      input.value = allUniversities[idx].n;
+      closeDetailCard();
+      navigateToUniversity(idx);
+    }
+  }
+
+  function highlightMatch(text, query) {
+    const idx = text.toLowerCase().indexOf(query.toLowerCase());
+    if (idx === -1) return text;
+    return text.slice(0, idx) +
+      '<b style="color:#6488ff">' + text.slice(idx, idx + query.length) + '</b>' +
+      text.slice(idx + query.length);
+  }
+
+  function updateAutocompleteHighlight(container, index) {
+    const children = container.children;
+    for (let i = 0; i < children.length; i++) {
+      children[i].classList.toggle('active', i === index);
+    }
+    if (children[index]) children[index].scrollIntoView({ block: 'nearest' });
+  }
+
+  // --- Compute center of a province geometry (avg of all polygon coords) ---
+  function computeProvinceCenter(geometry) {
+    const allCoords = [];
+    if (geometry.type === 'Polygon') {
+      geometry.coordinates.forEach(ring => allCoords.push(...ring));
+    } else if (geometry.type === 'MultiPolygon') {
+      geometry.coordinates.forEach(polygon => polygon.forEach(ring => allCoords.push(...ring)));
+    }
+    let sumLng = 0, sumLat = 0;
+    allCoords.forEach(c => { sumLng += c[0]; sumLat += c[1]; });
+    return [sumLng / allCoords.length, sumLat / allCoords.length];
+  }
+
+  // --- Filter panel ---
+  function setupFilters() {
+    // Tag checkboxes
+    document.querySelectorAll('.tag-filter-row input[type="checkbox"]').forEach(cb => {
+      cb.addEventListener('change', function() {
+        const tag = this.dataset.tag;
+        if (this.checked) {
+          activeFilters.tags.add(tag);
+        } else {
+          activeFilters.tags.delete(tag);
+        }
+        closeDetailCard();
+        refreshScatter();
+      });
+    });
+
+    // Province selector
+    const select = document.getElementById('province-select');
+    // Gather unique provinces from data
+    const provinces = [...new Set(allUniversities.map(u => u.p))].sort();
+    provinces.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p;
+      opt.textContent = p;
+      select.appendChild(opt);
+    });
+
+    // Type selector
+    const typeSelect = document.getElementById('type-select');
+    const types = [...new Set(allUniversities.map(u => u.type).filter(Boolean))].sort();
+    const typeCounts = {};
+    allUniversities.forEach(u => { if (u.type) typeCounts[u.type] = (typeCounts[u.type] || 0) + 1; });
+    types.forEach(t => {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t + ' (' + typeCounts[t] + ')';
+      typeSelect.appendChild(opt);
+    });
+    typeSelect.addEventListener('change', function() {
+      activeFilters.type = this.value;
+      closeDetailCard();
+      refreshScatter();
+    });
+
+    // Wenli selector
+    const wenliSelect = document.getElementById('wenli-select');
+    const wenlis = [...new Set(allUniversities.map(u => u.wenli).filter(Boolean))].sort();
+    wenlis.forEach(w => {
+      const opt = document.createElement('option');
+      opt.value = w;
+      opt.textContent = w;
+      wenliSelect.appendChild(opt);
+    });
+    wenliSelect.addEventListener('change', function() {
+      activeFilters.wenli = this.value;
+      closeDetailCard();
+      refreshScatter();
+    });
+
+    // Nature filter
+    const natureSelect = document.getElementById('nature-select');
+    natureSelect.addEventListener('change', function() {
+      activeFilters.nature = this.value;
+      closeDetailCard();
+      refreshScatter();
+    });
+
+    select.addEventListener('change', function() {
+      activeFilters.province = this.value;
+      closeDetailCard();
+
+      // Build filtered scatter data
+      const scatterData = sampleData(buildScatterData());
+
+      // Zoom to selected province or reset to full view
+      let newCenter, newZoom;
+      if (this.value === '') {
+        newCenter = [104, 36];
+        newZoom = 1.2;
+      } else {
+        const feature = geoData.features.find(f => f.properties.name === this.value);
+        if (feature) {
+          newCenter = computeProvinceCenter(feature.geometry);
+          newZoom = 3;
+        } else {
+          newCenter = [104, 36];
+          newZoom = 1.2;
+        }
+      }
+
+      // Label visibility based on new zoom
+      const showGeoLabel = newZoom < 1.5;
+      const geoLabelFontSize = Math.min(20, Math.max(10, Math.round(14 * newZoom / 1.2)));
+
+      // Single setOption: geo center/zoom + scatter data + labels
+      chart.setOption({
+        geo: [{
+          center: newCenter,
+          zoom: newZoom,
+          label: { show: showGeoLabel, color: '#556688', fontSize: geoLabelFontSize }
+        }, {
+          center: newCenter,
+          zoom: newZoom
+        }],
+        series: [{
+          data: scatterData
+        }]
+      });
+      updateStats();
+    });
+  }
+
+  // --- Student province selector ---
+  function setupStudentProvinceSelector() {
+    const select = document.getElementById('student-province-select');
+    // Gather unique provinces from data
+    const provinces = [...new Set(allUniversities.map(u => u.p))].sort();
+    // Replace placeholder options
+    select.innerHTML = '';
+    provinces.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p;
+      opt.textContent = p;
+      if (p === studentProvince) opt.selected = true;
+      select.appendChild(opt);
+    });
+
+    select.addEventListener('change', function() {
+      studentProvince = this.value;
+      // Update detail card if open
+      if (selectedMarkerIndex >= 0) {
+        updateCardScores();
+      }
+    });
+  }
+
+  // --- Update detail card scores ---
+  function updateCardScores() {
+    const container = document.getElementById('card-scores');
+    if (!container) return;
+
+    // If scores not loaded yet
+    if (allScores === null) {
+      container.innerHTML = '<div id="card-scores-loading">加载中...</div>';
+      return;
+    }
+
+    const u = allUniversities[selectedMarkerIndex];
+    if (!u) { container.innerHTML = ''; return; }
+
+    const uniScores = allScores[u.n];
+    if (!uniScores) {
+      container.innerHTML = '<div id="card-scores-none">暂无该省录取数据</div>';
+      return;
+    }
+
+    const provScores = uniScores[studentProvince];
+    if (!provScores) {
+      container.innerHTML = '<div id="card-scores-none">暂无该省录取数据</div>';
+      return;
+    }
+
+    // Build scores display
+    const years = ['2023', '2024', '2025'];
+    let html = '<div id="card-scores-header">录取分数（' + studentProvince + '）</div>';
+    html += '<div id="card-scores-data">';
+
+    years.forEach(year => {
+      const score = provScores[year];
+      if (score !== undefined) {
+        let color;
+        if (score >= 640) color = '#FFD700';
+        else if (score >= 580) color = '#4ECDC4';
+        else if (score >= 500) color = '#4A90D9';
+        else color = '#8892B0';
+        html += '<span class="score-item" style="color:' + color + '">'
+          + '<span class="score-year">' + year + ':</span> '
+          + score + '分</span>';
+      }
+    });
+
+    html += '</div>';
+    container.innerHTML = html;
+  }
+
+  // --- Update tag counts ---
+  function updateTagCounts() {
+    const counts = { '985': 0, '211': 0, '一本': 0, '二本': 0, '专科': 0 };
+    allUniversities.forEach(u => {
+      const info = getTagInfo(u.t);
+      counts[info.label]++;
+    });
+    document.getElementById('count-985').textContent = counts['985'];
+    document.getElementById('count-211').textContent = counts['211'];
+    document.getElementById('count-一本').textContent = counts['一本'];
+    document.getElementById('count-二本').textContent = counts['二本'];
+    document.getElementById('count-专科').textContent = counts['专科'];
+  }
+
+  // --- Detail card close button ---
+  document.getElementById('card-close').addEventListener('click', closeDetailCard);
+
+  // --- Zoom handler: re-sample on geo zoom ---
+  function setupZoomHandler() {
+    let zoomTimer = null;
+    chart.on('georoam', function() {
+      clearTimeout(zoomTimer);
+      zoomTimer = setTimeout(() => refreshScatter(), 300);
+    });
+  }
+
+  // --- Main init ---
+  async function main() {
+    try {
+      await loadData();
+      initChart(geoData);
+      setupSearch();
+      setupFilters();
+      setupStudentProvinceSelector();
+      updateTagCounts();
+      setupZoomHandler();
+
+      // Hide loading overlay
+      const overlay = document.getElementById('loading-overlay');
+      overlay.classList.add('hidden');
+      setTimeout(() => overlay.remove(), 600);
+
+      // Disclaimer dismiss
+      const discOverlay = document.getElementById('disclaimer-overlay');
+      document.getElementById('disclaimer-ok').addEventListener('click', function() {
+        discOverlay.classList.add('hidden');
+      });
+      // Also dismiss with ESC key
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && !discOverlay.classList.contains('hidden')) {
+          discOverlay.classList.add('hidden');
+        }
+      });
+    } catch (err) {
+      console.error('Initialization error:', err);
+      const overlay = document.getElementById('loading-overlay');
+      const isFileProtocol = window.location.protocol === 'file:';
+      overlay.innerHTML = isFileProtocol
+        ? '<p style="color:#ff6b6b; max-width:480px; text-align:center; line-height:1.8;">'
+          + '&#9888; 请通过 http 服务器打开此页面，不要直接双击 HTML 文件。<br><br>'
+          + '<b>正确方式：</b><br>'
+          + '1. 在项目目录运行：<code style="background:rgba(255,255,255,0.1);padding:2px 6px;border-radius:4px;">python -m http.server 8899</code><br>'
+          + '2. 浏览器打开：<code style="background:rgba(255,255,255,0.1);padding:2px 6px;border-radius:4px;">http://localhost:8899/index.html</code></p>'
+        : '<p style="color:#ff6b6b; max-width:400px; text-align:center;">'
+          + '&#9888; 数据加载失败，请启动服务器后刷新页面。<br><br>'
+          + '<span style="font-size:12px;color:#8892b0;">' + err.message + '</span></p>';
+    }
+  }
+
+  main();
+})();
+</script>
+</body>
+</html>
